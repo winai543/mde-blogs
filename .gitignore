@@ -1,0 +1,10 @@
+node_modules/
+dist/
+data/
+content/media/
+content/history/
+content/page-history/
+.env
+config.json
+.DS_Store
+.testdb/

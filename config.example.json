@@ -1,0 +1,17 @@
+{
+  "site": {
+    "name": "MDE Blogs",
+    "author": "MDE Editorial",
+    "about": "An independent journal on design, technology and the creative process. We write in Markdown and publish with MDE.",
+    "locale": "en-US",
+    "timezone": "UTC",
+    "url": ""
+  },
+  "contentDir": "./content",
+  "dataDir": "./data",
+  "database": { "driver": "sqlite", "filename": "blog.sqlite" },
+  "comments": { "enabled": true, "moderate": true, "requireLogin": false },
+  "members": { "registration": true },
+  "theme": { "preset": "journal", "mode": "light" },
+  "secureCookies": false
+}

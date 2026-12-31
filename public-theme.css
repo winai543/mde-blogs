@@ -1,0 +1,209 @@
+.public-theme {
+  color: var(--ink);
+  background: var(--page);
+  font-family: var(--body-font);
+  font-size: var(--body-size, 16px);
+  --line: color-mix(in srgb, var(--ink) 16%, var(--surface));
+  --muted: color-mix(in srgb, var(--ink) 72%, var(--page));
+  --accent-soft: color-mix(in srgb, var(--brand) 14%, var(--surface));
+  --orange: var(--brand);
+}
+.public-theme article {
+  font-size: var(--article-size, 18px);
+}
+.public-theme article.mde-document[data-theme],
+.public-theme mde-document[data-theme] {
+  background: transparent;
+  --mde-bg: transparent;
+  --mde-panel: var(--surface);
+  --mde-heading: var(--ink);
+  --mde-text: var(--ink);
+  --mde-accent: var(--brand);
+  --mde-border: var(--line);
+  --mde-muted: var(--muted);
+  --mde-tint: var(--accent-soft);
+  --mde-font: var(--body-font);
+  --mde-size: var(--article-size, 18px);
+}
+.public-theme :is(h1, h2, h3) {
+  font-family: var(--heading-font);
+}
+.public-theme :is(header, footer) {
+  background: var(--page);
+}
+.public-theme :is(.surface, input, textarea, select, dialog, nav.open) {
+  color: var(--ink);
+  background-color: var(--surface);
+  font-family: var(--body-font);
+}
+.public-theme :is(input, textarea)::placeholder {
+  color: var(--muted);
+  opacity: 0.85;
+}
+.public-theme
+  :is(
+    a:hover,
+    button:hover,
+    .current,
+    .eyebrow,
+    article a,
+    .text-link,
+    .form-message
+  ) {
+  color: var(--link);
+}
+.public-theme :focus-visible {
+  outline-color: var(--link);
+}
+.public-theme
+  :is(.hero, .picture, .narrow > .cover, .surface, dialog, .topic-card) {
+  border-radius: var(--theme-radius);
+}
+.public-theme :is(.tag, .byline .tag, .pill) {
+  background: var(--surface);
+  color: var(--ink);
+}
+.public-theme .byline .tag {
+  background: var(--accent-soft);
+  color: var(--link);
+}
+.public-theme .pill {
+  border: 1px solid var(--line);
+}
+.public-theme .pill.positive {
+  background: color-mix(in srgb, #2e7d52 16%, var(--surface));
+  color: color-mix(in srgb, #2e7d52 68%, var(--ink));
+  border-color: color-mix(in srgb, #2e7d52 32%, var(--line));
+}
+.public-theme .avatar.initial {
+  background: var(--accent-soft);
+  color: var(--link);
+}
+.public-theme .meta i {
+  background: var(--muted);
+}
+.public-theme .switch button {
+  color: var(--muted);
+}
+.public-theme .switch [aria-pressed="true"] {
+  color: var(--link);
+}
+.public-theme .btn:not(.dark):not(.accent):hover,
+.public-theme .filters button:not([aria-pressed="true"]):hover {
+  border-color: color-mix(in srgb, var(--link) 45%, var(--line));
+  background: color-mix(in srgb, var(--brand) 7%, var(--surface));
+}
+.public-theme .hero {
+  background: var(--surface);
+  color: var(--ink) !important;
+  border: 1px solid var(--line);
+}
+.public-theme .hero::before {
+  background: linear-gradient(
+    90deg,
+    var(--surface) 38%,
+    color-mix(in srgb, var(--surface) 93%, transparent) 43%,
+    transparent 62%
+  );
+}
+.public-theme .copy p {
+  color: var(--muted);
+}
+.public-theme :is(.dark, .accent, .filters [aria-pressed="true"]) {
+  background: var(--brand);
+  color: var(--on-brand);
+}
+.public-theme :is(.dark:hover, .accent:hover, .hero:hover .accent) {
+  background: var(--brand);
+  color: var(--on-brand);
+  box-shadow: inset 0 0 0 2px
+    color-mix(in srgb, var(--on-brand) 40%, transparent);
+}
+.public-theme #notice {
+  background: var(--ink);
+  color: var(--page);
+  box-shadow: 0 12px 28px color-mix(in srgb, var(--ink) 22%, transparent);
+}
+.public-theme .narrow {
+  max-width: var(--reading-width);
+}
+.public-theme .appearance {
+  padding: 6px;
+  flex: none;
+}
+.public-theme .appearance svg {
+  width: 16px;
+}
+.public-theme .logo {
+  min-width: 0;
+}
+.public-theme .logo span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.public-theme .like-btn[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--brand) 45%, var(--line));
+  color: var(--link);
+}
+.public-theme .like-btn[aria-pressed="true"] svg {
+  fill: currentColor;
+}
+.public-theme .share-btn:hover {
+  border-color: color-mix(in srgb, var(--link) 45%, var(--line));
+  background: var(--accent-soft);
+  color: var(--link);
+}
+.public-theme .topic-card {
+  background: var(--surface);
+  border-color: var(--line);
+}
+.public-theme .topic-card:hover {
+  border-color: color-mix(in srgb, var(--link) 40%, var(--line));
+}
+.public-theme .topic-count {
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  color: var(--ink);
+}
+.public-theme .auth-badge {
+  background: var(--accent-soft);
+  color: var(--link);
+}
+.public-theme .auth-tabs {
+  background: color-mix(in srgb, var(--ink) 7%, var(--page));
+}
+.public-theme .auth-tabs a[aria-current="page"] {
+  background: var(--surface);
+  color: var(--ink);
+}
+.public-theme .auth-card .form-message {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--brand) 38%, var(--line));
+}
+.public-theme .remember-check input {
+  accent-color: var(--brand);
+}
+.public-theme .auth-card input:not([type="checkbox"]):focus,
+.public-theme .comment-compose input:focus,
+.public-theme .comment-compose textarea:focus {
+  border-color: var(--link);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 18%, transparent);
+}
+@media (max-width: 740px) {
+  .public-theme .hero::before {
+    background: linear-gradient(0deg, transparent 67%, var(--surface) 94%);
+  }
+  .public-theme .appearance {
+    padding: 4px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .public-theme .card .cover,
+  .public-theme .topic-card,
+  .public-theme .topic-cover img,
+  .public-theme .like-btn svg {
+    transition: none;
+    animation: none;
+  }
+}
