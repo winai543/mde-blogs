@@ -190,6 +190,7 @@ export function mountEditor(
  <label>Menu order<input name="navOrder" type="number" min="0" max="999" value="${esc(p.navOrder ?? 10)}"></label>
  <div class="cover-field"><strong>Cover image (optional)</strong>
  <button id="upload-cover" type="button"><img hidden alt="Cover preview"><span>${icon(UploadCloud, 20)} Upload cover</span></button>
+ <button id="choose-cover" type="button" class="btn choose-library-btn">${icon(ImagePlus, 15)} Choose from Media Library</button>
  <input type="file" hidden accept="${accept}">
  ${field("cover", "Cover URL", 2048)}</div>
  <label>SEO description<textarea name="description" rows="4" maxlength="500" placeholder="A short summary for search engines and social sharing…">${esc(p.description)}</textarea></label>`
@@ -201,6 +202,7 @@ export function mountEditor(
  <div><input id="post-date" name="date" required maxlength="10" pattern="[0-9]{4}-[0-9]{2}-[0-9]{2}" placeholder="YYYY-MM-DD" value="${esc(p.date)}"><button class="btn" type="button" aria-haspopup="dialog">Calendar</button></div></div>
  <div class="cover-field"><strong>Cover image</strong>
  <button id="upload-cover" type="button"><img hidden alt="Cover preview"><span>${icon(UploadCloud, 20)} Upload cover</span></button>
+ <button id="choose-cover" type="button" class="btn choose-library-btn">${icon(ImagePlus, 15)} Choose from Media Library</button>
  <input type="file" hidden accept="${accept}">
  ${field("cover", "Cover URL", 2048)}</div>
  <label>Excerpt<textarea name="excerpt" rows="4" maxlength="500" placeholder="A short summary for the article list…">${esc(p.excerpt)}</textarea></label>`
@@ -482,23 +484,128 @@ export function mountEditor(
       state.textContent = dirty ? "Unsaved changes" : "";
     }
   }
-  function popup(title, html) {
+  function popup(title, html, wide = false) {
+    modal.classList.toggle("media-picker-dialog", wide);
     modal.innerHTML = `<div class="row"><h3>${title}</h3><button aria-label="Close">${icon(X)}</button></div>${html}`;
     modal.querySelector("button").onclick = () => modal.close();
     modal.onclose = () => {
+      modal.classList.remove("media-picker-dialog");
       if (mode !== "Preview") view.focus();
     };
     modal.showModal();
   }
+  async function openMediaPicker(forCover = false) {
+    const { from, to } = view.state.selection.main;
+    const selectedText = forCover ? "" : view.state.sliceDoc(from, to);
+    popup(
+      forCover ? "Choose cover image" : "Insert image from Media Library",
+      `<div class="picker-bar">
+        <input type="search" id="picker-search" placeholder="Search media library…" aria-label="Search media">
+        <button type="button" class="btn dark" id="picker-upload">${icon(UploadCloud, 15)} Upload</button>
+        <input type="file" id="picker-file" hidden accept="${accept}">
+      </div>
+      ${forCover ? "" : `<label class="picker-alt">Alternative text (optional)<input id="picker-alt" value="${esc(selectedText)}" placeholder="Leave blank to use image's saved alt text"></label>`}
+      <div class="picker-grid" id="picker-grid"><p class="empty">Loading media…</p></div>
+      ${
+        forCover
+          ? ""
+          : `<details class="picker-url-box"><summary>Or insert from external URL</summary>
+          <form id="picker-url-form">
+            <label>Image URL<input required name="url" placeholder="https://…"></label>
+            <button class="btn dark" type="submit">Insert URL</button>
+          </form></details>`
+      }`,
+      true,
+    );
+    const grid = modal.querySelector("#picker-grid");
+    const search = modal.querySelector("#picker-search");
+    const uploadBtn = modal.querySelector("#picker-upload");
+    const fileInput = modal.querySelector("#picker-file");
+    const altInput = modal.querySelector("#picker-alt");
+    let items = [];
+
+    function selectImage(url, defaultAlt = "") {
+      modal.close();
+      if (forCover) {
+        fields.cover.value = url;
+        refreshCover();
+        changed();
+      } else {
+        if (mode === "Preview") switchMode("Write");
+        apply("Image", {
+          url,
+          text: altInput?.value.trim() || defaultAlt || url,
+        });
+      }
+    }
+
+    function draw() {
+      const q = search.value.trim().toLowerCase();
+      const filtered = items.filter(
+        (item) =>
+          !q ||
+          item.title.toLowerCase().includes(q) ||
+          item.alt.toLowerCase().includes(q) ||
+          item.name.toLowerCase().includes(q),
+      );
+      grid.innerHTML =
+        filtered
+          .map(
+            (item) => `<button type="button" class="picker-tile" data-url="${esc(item.url)}" data-alt="${esc(item.alt || item.title)}">
+          <img src="${esc(item.url)}" alt="${esc(item.alt)}" loading="lazy">
+          <span><strong>${esc(item.title)}</strong>${item.width ? `<small>${item.width}×${item.height}</small>` : item.builtin ? "<small>Built-in</small>" : ""}</span>
+        </button>`,
+          )
+          .join("") || '<p class="empty">No matching images. Upload one above.</p>';
+    }
+
+    search.oninput = draw;
+    grid.onclick = (event) => {
+      const tile = event.target.closest(".picker-tile");
+      if (tile) selectImage(tile.dataset.url, tile.dataset.alt);
+    };
+    uploadBtn.onclick = () => fileInput.click();
+    fileInput.onchange = async () => {
+      const file = fileInput.files[0];
+      if (!file) return;
+      uploadBtn.disabled = true;
+      try {
+        const res = await api("admin/media", "POST", file);
+        selectImage(res.url, res.alt || res.title);
+      } finally {
+        uploadBtn.disabled = false;
+        fileInput.value = "";
+      }
+    };
+    const urlForm = modal.querySelector("#picker-url-form");
+    if (urlForm) {
+      urlForm.onsubmit = (e) => {
+        e.preventDefault();
+        const value = urlForm.elements.url.value.trim();
+        if (!/^(https?:\/\/[^\s]+|\/(?!\/).+)$/i.test(value)) {
+          urlForm.elements.url.setCustomValidity("Enter a valid image URL");
+          urlForm.elements.url.reportValidity();
+          return;
+        }
+        selectImage(value, "");
+      };
+    }
+    try {
+      items = await api("admin/media");
+      draw();
+    } catch (error) {
+      grid.innerHTML = `<p class="empty">${esc(error.message)}</p>`;
+    }
+  }
   function linkDialog(image) {
+    if (image) return openMediaPicker(false);
     const { from, to } = view.state.selection.main;
     popup(
-      image ? "Insert image" : "Insert link",
+      "Insert link",
       `<form>
-   <label>${image ? "Alternative text" : "Link text"}<input name="caption" value="${esc(view.state.sliceDoc(from, to))}"></label>
-   <label>${image ? "Image URL" : "URL"}<input required name="url" placeholder="https://…" autofocus></label>
+   <label>Link text<input name="caption" value="${esc(view.state.sliceDoc(from, to))}"></label>
+   <label>URL<input required name="url" placeholder="https://…" autofocus></label>
    <button class="btn dark">Insert</button>
-   ${image ? '<button type="button" class="btn">Upload from device</button><input type="file" hidden accept="' + accept + '">' : ""}
    </form>`,
     );
     const form = modal.querySelector("form"),
@@ -516,20 +623,12 @@ export function mountEditor(
         return;
       }
       modal.close();
-      apply(image ? "Image" : "Link", {
+      apply("Link", {
         url: value,
         text: form.elements.caption.value || value,
       });
     };
     url.oninput = () => url.setCustomValidity("");
-    if (image) {
-      const file = form.querySelector("[type=file]");
-      form.querySelector("[type=button]").onclick = () => file.click();
-      file.onchange = () => {
-        modal.close();
-        upload(file.files[0], false, form.elements.caption.value);
-      };
-    }
   }
   function run(name) {
     if (name === "Focus mode") {
@@ -574,6 +673,7 @@ export function mountEditor(
     };
   const file = f.querySelector("[type=file]");
   $("#upload-cover").onclick = () => file.click();
+  $("#choose-cover").onclick = () => openMediaPicker(true);
   file.onchange = () => {
     upload(file.files[0], true);
     file.value = "";

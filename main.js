@@ -78,6 +78,9 @@ async function api(path, method = "GET", payload) {
     method,
     headers: {
       "X-Blog": "1",
+      ...(file && payload.name
+        ? { "X-Media-Name": encodeURIComponent(payload.name) }
+        : {}),
       ...(!file && { "Content-Type": "application/json" }),
     },
     body: file ? payload : JSON.stringify(payload),

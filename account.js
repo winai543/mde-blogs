@@ -415,86 +415,239 @@ export function staffPassword(panel, api) {
 
 export async function adminMedia(panel, { api, esc, notice }) {
   let items = await api("admin/media");
-  panel.innerHTML = `<div class="surface collection">
-    <div class="collection-controls media-toolbar">
-      <input type="search" aria-label="Search media" placeholder="Filter by filename or article">
-      <button type="button" class="btn dark" id="upload-media">Upload image</button>
-      <input type="file" id="media-file" hidden accept="image/jpeg,image/png,image/webp">
+  panel.innerHTML = `<div class="media-shell">
+    <div class="media-dropzone surface" id="media-dropzone">
+      <div><strong>Drop images here, paste from clipboard, or browse</strong><small>JPEG, PNG, or WebP · Up to 6 MB each · Duplicate files are automatically deduplicated</small></div>
+      <button type="button" class="btn dark" id="upload-media">Upload images</button>
+      <input type="file" id="media-file" hidden multiple accept="image/jpeg,image/png,image/webp">
     </div>
-    <div class="media-grid"></div>
+    <div class="surface collection">
+      <div class="collection-controls media-toolbar">
+        <input type="search" aria-label="Search media" placeholder="Search title, alt text, filename, or article…">
+        <select aria-label="Filter media" id="media-filter">
+          <option value="all">All media</option>
+          <option value="uploaded">Uploaded</option>
+          <option value="used">Used</option>
+          <option value="unused">Unused</option>
+          <option value="builtin">Built-in art</option>
+        </select>
+        <span class="media-summary" id="media-summary"></span>
+      </div>
+      <div class="media-grid"></div>
+    </div>
+    <dialog id="media-dialog"></dialog>
   </div>`;
+  const dropzone = panel.querySelector("#media-dropzone");
   const search = panel.querySelector('input[type="search"]');
+  const filter = panel.querySelector("#media-filter");
+  const summary = panel.querySelector("#media-summary");
   const fileInput = panel.querySelector("#media-file");
   const uploadBtn = panel.querySelector("#upload-media");
   const grid = panel.querySelector(".media-grid");
+  const modal = panel.querySelector("#media-dialog");
+
   const formatSize = (bytes) =>
     bytes < 1024
       ? bytes + " B"
       : bytes < 1048576
         ? (bytes / 1024).toFixed(1) + " KB"
         : (bytes / 1048576).toFixed(2) + " MB";
+
+  const mdSnippet = (item) =>
+    `![${(item.alt || item.title || "").replace(/[\[\]]/g, "")}](${item.url})`;
+
+  function updateSummary() {
+    const uploaded = items.filter((i) => !i.builtin);
+    const unused = uploaded.filter((i) => !i.usedBy.length).length;
+    const totalBytes = uploaded.reduce((sum, i) => sum + i.size, 0);
+    summary.textContent = `${uploaded.length} uploaded · ${formatSize(totalBytes)}${unused ? ` · ${unused} unused` : ""}`;
+  }
+
   function draw() {
+    updateSummary();
     const q = search.value.trim().toLowerCase();
-    const visible = items.filter(
-      (item) =>
-        !q ||
+    const mode = filter.value;
+    const visible = items.filter((item) => {
+      if (mode === "uploaded" && item.builtin) return false;
+      if (mode === "builtin" && !item.builtin) return false;
+      if (mode === "used" && !item.usedBy.length) return false;
+      if (mode === "unused" && (item.builtin || item.usedBy.length > 0))
+        return false;
+      if (!q) return true;
+      return (
+        item.title.toLowerCase().includes(q) ||
+        item.alt.toLowerCase().includes(q) ||
         item.name.toLowerCase().includes(q) ||
-        item.usedBy.some((t) => t.toLowerCase().includes(q)),
-    );
+        item.usedBy.some((u) => u.title.toLowerCase().includes(q))
+      );
+    });
     grid.innerHTML =
       visible
-        .map(
-          (item) => `<div class="media-card">
-        <a class="media-thumb" href="${esc(item.url)}" target="_blank" rel="noopener"><img src="${esc(item.url)}" alt="" loading="lazy"></a>
+        .map((item) => {
+          const dims =
+            item.width && item.height ? `${item.width}×${item.height} · ` : "";
+          const badge = item.builtin
+            ? '<span class="media-badge">Built-in</span>'
+            : item.usedBy.length
+              ? `<span class="media-badge used">Used (${item.usedBy.length})</span>`
+              : '<span class="media-badge unused">Unused</span>';
+          return `<div class="media-card">
+        <button type="button" class="media-thumb" data-inspect="${esc(item.url)}" aria-label="Inspect ${esc(item.title)}"><img src="${esc(item.url)}" alt="${esc(item.alt)}" loading="lazy">${badge}</button>
         <div class="media-info">
-          <strong title="${esc(item.name)}">${esc(item.name)}</strong>
-          <small>${formatSize(item.size)} · ${item.usedBy.length ? `Used in ${item.usedBy.length}` : "Unused"}</small>
+          <strong title="${esc(item.title)}">${esc(item.title)}</strong>
+          <small>${dims}${formatSize(item.size)}</small>
           <div class="media-actions">
-            <button type="button" class="btn" data-copy="${esc(item.url)}">Copy URL</button>
-            <button type="button" class="btn" data-delete="${esc(item.name)}">Delete</button>
+            <button type="button" class="btn" data-copy-md="${esc(item.url)}" title="Copy Markdown snippet">Copy MD</button>
+            <button type="button" class="btn" data-copy-url="${esc(item.url)}" title="Copy URL">URL</button>
+            <button type="button" class="btn" data-inspect="${esc(item.url)}" title="Details &amp; edit">Edit</button>
           </div>
         </div>
-      </div>`,
-        )
+      </div>`;
+        })
         .join("") ||
-      '<p class="empty">No uploaded images yet. Upload JPEG, PNG, or WebP images up to 6 MB.</p>';
+      '<p class="empty">No matching media found. Drop or upload an image above to add it to your library.</p>';
   }
-  search.oninput = draw;
-  uploadBtn.onclick = () => fileInput.click();
-  fileInput.onchange = async () => {
-    if (!fileInput.files.length) return;
+
+  function openInspector(item) {
+    const dims =
+      item.width && item.height ? `${item.width} × ${item.height} px · ` : "";
+    const usageHtml = item.usedBy.length
+      ? `<ul class="media-usage">${item.usedBy
+          .map(
+            (u) =>
+              `<li><a class="text-link" href="/admin?${u.kind === "page" ? "tab=pages&editPage=" : "edit="}${esc(u.slug)}">${u.kind === "page" ? "Page" : "Post"}: ${esc(u.title)}</a></li>`,
+          )
+          .join("")}</ul>`
+      : '<p class="media-unused-note">Not referenced by any post or page yet.</p>';
+    modal.innerHTML = `<div class="media-modal">
+      <div class="media-modal-head"><h3>${esc(item.title)}</h3><button type="button" id="close-media" aria-label="Close">✕</button></div>
+      <div class="media-modal-preview"><img src="${esc(item.url)}" alt="${esc(item.alt)}"></div>
+      <p class="media-modal-meta"><code>${esc(item.url)}</code> · ${dims}${formatSize(item.size)}</p>
+      ${
+        item.builtin
+          ? `<p class="media-unused-note">Built-in starter illustration. Ready to use in any post or page.</p>`
+          : `<form id="media-meta-form">
+        <label>Title<input name="title" required maxlength="120" value="${esc(item.title)}"></label>
+        <label>Alt text (for accessibility &amp; SEO)<input name="alt" maxlength="240" value="${esc(item.alt)}" placeholder="Describe this image…"></label>
+        <div class="media-modal-actions">
+          <button type="submit" class="btn dark">Save details</button>
+          <button type="button" class="btn" id="delete-media-item">Delete file</button>
+        </div>
+        <p class="form-message" role="status"></p>
+      </form>`
+      }
+      <div class="media-usage-box"><strong>Used in</strong>${usageHtml}</div>
+    </div>`;
+    modal.showModal();
+    modal.querySelector("#close-media").onclick = () => modal.close();
+    const form = modal.querySelector("#media-meta-form");
+    if (form) {
+      submit(
+        form,
+        async (data) => {
+          const updated = await api(
+            "admin/media/" + encodeURIComponent(item.name),
+            "PATCH",
+            Object.fromEntries(data),
+          );
+          const idx = items.findIndex((x) => x.name === item.name);
+          if (idx >= 0) items[idx] = { ...items[idx], ...updated };
+          draw();
+          notice?.("Media details saved");
+          modal.close();
+        },
+        "Saving…",
+      );
+      modal.querySelector("#delete-media-item").onclick = async () => {
+        const warn = item.usedBy.length
+          ? `This image is used in ${item.usedBy.length} post/page(s). Delete it anyway?`
+          : "Permanently delete this image file?";
+        if (!confirm(warn)) return;
+        await api(
+          "admin/media/" + encodeURIComponent(item.name),
+          "DELETE",
+          {},
+        );
+        items = items.filter((x) => x.name !== item.name);
+        draw();
+        modal.close();
+        notice?.("Image deleted");
+      };
+    }
+  }
+
+  async function uploadFiles(fileList) {
+    const valid = [...fileList].filter((f) => f.type.startsWith("image/"));
+    if (!valid.length) return;
     uploadBtn.disabled = true;
+    uploadBtn.textContent = `Uploading (${valid.length})…`;
+    let added = 0;
+    let dupes = 0;
     try {
-      await api("admin/media", "POST", fileInput.files[0]);
+      for (const file of valid) {
+        const res = await api("admin/media", "POST", file);
+        if (res.duplicate) dupes++;
+        else added++;
+      }
       items = await api("admin/media");
       draw();
-      notice?.("Image uploaded");
+      if (added && dupes)
+        notice?.(`Uploaded ${added} image(s), reused ${dupes} duplicate(s)`);
+      else if (dupes)
+        notice?.(`Image already in library — reused existing file`);
+      else notice?.(`Uploaded ${added} image${added === 1 ? "" : "s"}`);
     } finally {
       uploadBtn.disabled = false;
+      uploadBtn.textContent = "Upload images";
       fileInput.value = "";
     }
+  }
+
+  search.oninput = filter.onchange = draw;
+  uploadBtn.onclick = () => fileInput.click();
+  fileInput.onchange = () => uploadFiles(fileInput.files);
+  dropzone.ondragover = (e) => {
+    e.preventDefault();
+    dropzone.classList.add("dragging");
   };
+  dropzone.ondragleave = () => dropzone.classList.remove("dragging");
+  dropzone.ondrop = (e) => {
+    e.preventDefault();
+    dropzone.classList.remove("dragging");
+    uploadFiles(e.dataTransfer.files);
+  };
+  panel.addEventListener("paste", (e) => {
+    const files = [...(e.clipboardData?.files || [])];
+    if (files.length) uploadFiles(files);
+  });
+
   grid.onclick = async (event) => {
-    const copy = event.target.closest("[data-copy]");
-    if (copy) {
-      try {
-        await navigator.clipboard.writeText(copy.dataset.copy);
-        notice?.("Image URL copied");
-      } catch {
-        notice?.(copy.dataset.copy);
+    const inspect = event.target.closest("[data-inspect]");
+    if (inspect) {
+      const item = items.find((i) => i.url === inspect.dataset.inspect);
+      if (item) openInspector(item);
+      return;
+    }
+    const copyMd = event.target.closest("[data-copy-md]");
+    if (copyMd) {
+      const item = items.find((i) => i.url === copyMd.dataset.copyMd);
+      if (item) {
+        try {
+          await navigator.clipboard.writeText(mdSnippet(item));
+          notice?.("Markdown copied");
+        } catch {
+          notice?.(mdSnippet(item));
+        }
       }
       return;
     }
-    const del = event.target.closest("[data-delete]");
-    if (del && confirm("Permanently delete this image file?")) {
-      del.disabled = true;
+    const copyUrl = event.target.closest("[data-copy-url]");
+    if (copyUrl) {
       try {
-        await api("admin/media/" + encodeURIComponent(del.dataset.delete), "DELETE", {});
-        items = items.filter((item) => item.name !== del.dataset.delete);
-        draw();
-        notice?.("Image deleted");
-      } finally {
-        del.disabled = false;
+        await navigator.clipboard.writeText(copyUrl.dataset.copyUrl);
+        notice?.("Image URL copied");
+      } catch {
+        notice?.(copyUrl.dataset.copyUrl);
       }
     }
   };

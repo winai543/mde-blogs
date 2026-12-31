@@ -251,15 +251,41 @@ for (const driver of ["sqlite", "postgres", "mysql"]) {
         headers: {
           cookie: [...cookies.values()].join("; "),
           "X-Blog": "1",
+          "X-Media-Name": encodeURIComponent("hero-banner.png"),
           "Content-Type": "image/png",
         },
         body: pngBytes,
       });
       assert.equal(uploadRes.status, 200);
       const uploaded = await uploadRes.json();
+      assert.equal(uploaded.duplicate, false);
+      assert.equal(uploaded.width, 1);
+      assert.equal(uploaded.height, 1);
+      assert.equal(uploaded.title, "hero banner");
+      // Uploading the exact same image again deduplicates and reuses the URL
+      const dupRes = await fetch(base + "/api/admin/media", {
+        method: "POST",
+        headers: {
+          cookie: [...cookies.values()].join("; "),
+          "X-Blog": "1",
+          "Content-Type": "image/png",
+        },
+        body: pngBytes,
+      });
+      const dupBody = await dupRes.json();
+      assert.equal(dupBody.duplicate, true);
+      assert.equal(dupBody.url, uploaded.url);
       const mediaName = uploaded.url.slice("/media/".length);
+      const patchedMedia = await request("admin/media/" + mediaName, "PATCH", {
+        title: "Hero Cover",
+        alt: "Warm editorial hero illustration",
+      });
+      assert.equal(patchedMedia.title, "Hero Cover");
+      assert.equal(patchedMedia.alt, "Warm editorial hero illustration");
       assert.equal(
-        (await request("admin/media")).some((m) => m.name === mediaName),
+        (await request("admin/media")).some(
+          (m) => m.name === mediaName && m.alt === "Warm editorial hero illustration",
+        ),
         true,
       );
       await request("admin/media/" + mediaName, "DELETE", {});

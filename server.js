@@ -12,16 +12,13 @@ import { randomBytes } from "node:crypto";
 import {
   existsSync,
   readFileSync,
-  writeFileSync,
   mkdirSync,
-  readdirSync,
-  statSync,
-  unlinkSync,
 } from "node:fs";
 import { join } from "node:path";
 import { openDatabase } from "./lib/database.js";
 import { check, field, files } from "./lib/posts.js";
 import { pageFiles } from "./lib/pages.js";
+import { mediaStore } from "./lib/media.js";
 
 import { memberRoutes } from "./lib/members.js";
 import { siteSettings } from "./lib/site-settings.js";
@@ -44,6 +41,7 @@ export async function blog(config) {
   const preferences = siteSettings(config);
   const posts = files(contentDir),
     pages = pageFiles(contentDir),
+    media = mediaStore({ mediaDir: posts.media, dataDir }),
     db = await openDatabase(config);
   await initializeStaff(db, config);
   const app = express(),
@@ -138,21 +136,8 @@ export async function blog(config) {
     },
     express.json({ limit: "2mb" }),
   );
-  function image(b) {
-    check(Buffer.isBuffer(b));
-    const ext =
-      b.subarray(0, 8).toString("hex") === "89504e470d0a1a0a"
-        ? "png"
-        : b.subarray(0, 3).toString("hex") === "ffd8ff"
-          ? "jpg"
-          : b.toString("ascii", 0, 4) === "RIFF" &&
-            b.toString("ascii", 8, 12) === "WEBP"
-            ? "webp"
-            : "";
-    check(ext, "Choose JPEG, PNG or WebP");
-    const name = token() + "." + ext;
-    writeFileSync(join(posts.media, name), b);
-    return "/media/" + name;
+  function image(b, meta) {
+    return media.save(b, meta).url;
   }
   const registerMemberAdmin = memberRoutes(app, {
     db,
@@ -423,46 +408,30 @@ export async function blog(config) {
     res.json({ ok: true });
   });
   app.get("/api/admin/media", (req, res) => {
-    const allPosts = posts.list(true);
-    const allPages = pages.list(true);
-    const files = readdirSync(posts.media)
-      .filter((name) => /^[a-f0-9]{48}\.(png|jpg|webp)$/.test(name))
-      .map((name) => {
-        const stat = statSync(join(posts.media, name));
-        const url = "/media/" + name;
-        const usedBy = [
-          ...allPosts
-            .filter((p) => p.cover === url || p.body.includes(url))
-            .map((p) => p.title),
-          ...allPages
-            .filter((p) => p.cover === url || p.body.includes(url))
-            .map((p) => p.title),
-        ];
-        return {
-          name,
-          url,
-          size: stat.size,
-          modified: stat.mtime.toISOString(),
-          usedBy,
-        };
-      })
-      .sort((a, b) => b.modified.localeCompare(a.modified));
-    res.json(files);
+    res.json(media.list(posts.list(true), pages.list(true)));
+  });
+  app.patch("/api/admin/media/:name", (req, res) => {
+    check(req.admin, "Administrator access required", 403);
+    res.json(media.update(req.params.name, req.body ?? {}));
   });
   app.delete("/api/admin/media/:name", (req, res) => {
     check(req.admin, "Administrator access required", 403);
-    const name = req.params.name;
-    check(/^[a-f0-9]{48}\.(png|jpg|webp)$/.test(name), "Invalid filename");
-    const target = join(posts.media, name);
-    check(existsSync(target), "File not found", 404);
-    unlinkSync(target);
+    media.remove(req.params.name);
     res.json({ ok: true });
   });
   app.post(
     "/api/admin/media",
     express.raw({ type: "image/*", limit: "6mb" }),
     (req, res) => {
-      res.json({ url: image(req.body) });
+      let originalName = "";
+      try {
+        originalName = decodeURIComponent(req.get("X-Media-Name") || "");
+      } catch {}
+      let alt = "";
+      try {
+        alt = decodeURIComponent(req.get("X-Media-Alt") || "");
+      } catch {}
+      res.json(media.save(req.body, { originalName, alt }));
     },
   );
   app.use("/api", (req, res) => res.status(404).json({ error: "Not found" }));
