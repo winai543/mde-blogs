@@ -5,7 +5,8 @@
     "about": "An independent journal on design, technology and the creative process. We write in Markdown and publish with MDE.",
     "locale": "en-US",
     "timezone": "UTC",
-    "url": ""
+    "url": "",
+    "analyticsId": ""
   },
   "contentDir": "./content",
   "dataDir": "./data",
@@ -13,5 +14,6 @@
   "comments": { "enabled": true, "moderate": true, "requireLogin": false },
   "members": { "registration": true },
   "theme": { "preset": "journal", "mode": "light" },
-  "secureCookies": false
+  "secureCookies": false,
+  "trustProxy": false
 }

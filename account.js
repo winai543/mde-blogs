@@ -3,6 +3,7 @@ import {
   BookOpen,
   FileText,
   Files,
+  Image,
   History,
   MessageSquare,
   Settings,
@@ -147,9 +148,26 @@ export function account(main, state, { api, esc }) {
       <section class="surface"><h2>Change password</h2><form id="password">
       ${passwordField("current", "Current password", 'autocomplete="current-password" required maxlength="128"')}
       ${passwordField("password", "New password", 'autocomplete="new-password" required minlength="8" maxlength="128"')}
-      ${save("Update password")}</form></section></div></div>`;
+      ${save("Update password")}</form></section></div>
+      <section class="surface liked-section" id="liked-section"><h2>Liked articles</h2><div id="liked-list"><p class="empty">Loading…</p></div></section></div>`;
   const select = (selector) => main.querySelector(selector);
   wirePasswordToggles(select("#password"));
+  api("account/likes")
+    .then((likedPosts) => {
+      const box = select("#liked-list");
+      box.innerHTML = likedPosts.length
+        ? likedPosts
+            .map(
+              (item) =>
+                `<a class="post-row" href="/post/${item.slug}"><img src="${esc(item.cover || "/art/form.svg")}" alt="" loading="lazy"><span><strong>${esc(item.title)}</strong><small>${esc(item.topic)} · ${esc(item.date)}</small></span></a>`,
+            )
+            .join("")
+        : '<p class="empty">Articles you like will appear here.</p>';
+    })
+    .catch(() => {
+      select("#liked-list").innerHTML =
+        '<p class="empty">Unable to load liked articles.</p>';
+    });
   select("#member-logout").onclick = async () => {
     await api("account/logout", "POST", {});
     location.href = "/";
@@ -195,6 +213,7 @@ export function dashboard(tab, posts, comments, { icon, admin }) {
   const sections = [
     ["posts", "Posts", FileText],
     ["pages", "Pages", Files],
+    ["media", "Media", Image],
     ["comments", "Comments", MessageSquare],
     ["members", "Members", Users],
     ["writers", "Writers", Users],
@@ -253,7 +272,8 @@ export async function adminSettings(panel, { api, esc }) {
     <label class="full">Site description (SEO &amp; RSS)<textarea name="about" maxlength="1000" rows="3">${esc(site.about)}</textarea></label>
     <label>Date locale<input name="locale" required value="${esc(site.locale)}" placeholder="en-US"></label>
     <label>Time zone<select name="timezone">${zones.map((zone) => `<option ${zone === site.timezone ? "selected" : ""}>${esc(zone)}</option>`).join("")}</select></label>
-    <label class="full">Site URL (SEO, canonical &amp; RSS)<input name="url" type="url" maxlength="300" value="${esc(site.url || "")}" placeholder="https://example.com"></label></div></section>
+    <label class="full">Site URL (SEO, canonical &amp; RSS)<input name="url" type="url" maxlength="300" value="${esc(site.url || "")}" placeholder="https://example.com"></label>
+    <label class="full">Google Analytics 4 ID<input name="analyticsId" maxlength="32" value="${esc(site.analyticsId || "")}" placeholder="G-XXXXXXXXXX" autocomplete="off" spellcheck="false"></label></div></section>
     <section class="surface"><h2>Membership &amp; comments</h2>
     ${flag("registration", "Allow registration", "Visitors can create a member account.", members.registration)}
     ${flag("enabled", "Enable comments", "Show the discussion and allow new comments.", comments.enabled)}
@@ -264,10 +284,15 @@ export async function adminSettings(panel, { api, esc }) {
   submit(form, async (data) => {
     await api("admin/settings", "PUT", {
       site: Object.fromEntries(
-        ["name", "author", "about", "locale", "timezone", "url"].map((key) => [
-          key,
-          data.get(key) ?? "",
-        ]),
+        [
+          "name",
+          "author",
+          "about",
+          "locale",
+          "timezone",
+          "url",
+          "analyticsId",
+        ].map((key) => [key, data.get(key) ?? ""]),
       ),
       comments: Object.fromEntries(
         ["enabled", "requireLogin", "moderate"].map((key) => [
@@ -386,6 +411,94 @@ export function staffPassword(panel, api) {
     form.reset();
     form.querySelector("[role=status]").textContent = "Password updated.";
   }, "Updating…");
+}
+
+export async function adminMedia(panel, { api, esc, notice }) {
+  let items = await api("admin/media");
+  panel.innerHTML = `<div class="surface collection">
+    <div class="collection-controls media-toolbar">
+      <input type="search" aria-label="Search media" placeholder="Filter by filename or article">
+      <button type="button" class="btn dark" id="upload-media">Upload image</button>
+      <input type="file" id="media-file" hidden accept="image/jpeg,image/png,image/webp">
+    </div>
+    <div class="media-grid"></div>
+  </div>`;
+  const search = panel.querySelector('input[type="search"]');
+  const fileInput = panel.querySelector("#media-file");
+  const uploadBtn = panel.querySelector("#upload-media");
+  const grid = panel.querySelector(".media-grid");
+  const formatSize = (bytes) =>
+    bytes < 1024
+      ? bytes + " B"
+      : bytes < 1048576
+        ? (bytes / 1024).toFixed(1) + " KB"
+        : (bytes / 1048576).toFixed(2) + " MB";
+  function draw() {
+    const q = search.value.trim().toLowerCase();
+    const visible = items.filter(
+      (item) =>
+        !q ||
+        item.name.toLowerCase().includes(q) ||
+        item.usedBy.some((t) => t.toLowerCase().includes(q)),
+    );
+    grid.innerHTML =
+      visible
+        .map(
+          (item) => `<div class="media-card">
+        <a class="media-thumb" href="${esc(item.url)}" target="_blank" rel="noopener"><img src="${esc(item.url)}" alt="" loading="lazy"></a>
+        <div class="media-info">
+          <strong title="${esc(item.name)}">${esc(item.name)}</strong>
+          <small>${formatSize(item.size)} · ${item.usedBy.length ? `Used in ${item.usedBy.length}` : "Unused"}</small>
+          <div class="media-actions">
+            <button type="button" class="btn" data-copy="${esc(item.url)}">Copy URL</button>
+            <button type="button" class="btn" data-delete="${esc(item.name)}">Delete</button>
+          </div>
+        </div>
+      </div>`,
+        )
+        .join("") ||
+      '<p class="empty">No uploaded images yet. Upload JPEG, PNG, or WebP images up to 6 MB.</p>';
+  }
+  search.oninput = draw;
+  uploadBtn.onclick = () => fileInput.click();
+  fileInput.onchange = async () => {
+    if (!fileInput.files.length) return;
+    uploadBtn.disabled = true;
+    try {
+      await api("admin/media", "POST", fileInput.files[0]);
+      items = await api("admin/media");
+      draw();
+      notice?.("Image uploaded");
+    } finally {
+      uploadBtn.disabled = false;
+      fileInput.value = "";
+    }
+  };
+  grid.onclick = async (event) => {
+    const copy = event.target.closest("[data-copy]");
+    if (copy) {
+      try {
+        await navigator.clipboard.writeText(copy.dataset.copy);
+        notice?.("Image URL copied");
+      } catch {
+        notice?.(copy.dataset.copy);
+      }
+      return;
+    }
+    const del = event.target.closest("[data-delete]");
+    if (del && confirm("Permanently delete this image file?")) {
+      del.disabled = true;
+      try {
+        await api("admin/media/" + encodeURIComponent(del.dataset.delete), "DELETE", {});
+        items = items.filter((item) => item.name !== del.dataset.delete);
+        draw();
+        notice?.("Image deleted");
+      } finally {
+        del.disabled = false;
+      }
+    }
+  };
+  draw();
 }
 
 export function workspaceSignIn(main, { api, esc }) {

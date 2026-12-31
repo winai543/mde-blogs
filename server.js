@@ -9,7 +9,15 @@ import {
 } from "./lib/seo.js";
 import express from "express";
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import {
+  existsSync,
+  readFileSync,
+  writeFileSync,
+  mkdirSync,
+  readdirSync,
+  statSync,
+  unlinkSync,
+} from "node:fs";
 import { join } from "node:path";
 import { openDatabase } from "./lib/database.js";
 import { check, field, files } from "./lib/posts.js";
@@ -55,12 +63,19 @@ export async function blog(config) {
     check(++limits.get(key).count <= max, "Please try again in a minute", 429);
   }
   app.disable("x-powered-by");
+  if (config.trustProxy) app.set("trust proxy", config.trustProxy);
   app.use((req, res, next) => {
+    const hasGa = Boolean(site.analyticsId) && !req.path.startsWith("/admin") && req.path !== "/theme-preview";
+    const scriptSrc = hasGa
+      ? "script-src 'self' https://www.googletagmanager.com"
+      : "script-src 'self'";
+    const connectSrc = hasGa
+      ? "; connect-src 'self' https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com"
+      : "";
     res.set({
       "X-Content-Type-Options": "nosniff",
       "Referrer-Policy": "strict-origin-when-cross-origin",
-      "Content-Security-Policy":
-        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' https: data: blob:; font-src 'self' data: https://fonts.gstatic.com; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'",
+      "Content-Security-Policy": `default-src 'self'; ${scriptSrc}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' https: data: blob:; font-src 'self' data: https://fonts.gstatic.com${connectSrc}; frame-ancestors 'none'; object-src 'none'; base-uri 'none'; form-action 'self'`,
     });
     next();
   });
@@ -217,12 +232,59 @@ export async function blog(config) {
   });
   app.get("/api/posts/:slug", async (req, res) => {
     const { writerId, ...p } = published(req.params.slug);
+    const allPublished = posts.list(false);
+    const idx = allPublished.findIndex((item) => item.slug === p.slug);
+    const summary = (item) =>
+      item
+        ? {
+            slug: item.slug,
+            title: item.title,
+            topic: item.topic,
+            date: item.date,
+            cover: item.cover,
+            excerpt: item.excerpt,
+          }
+        : null;
+    const prev = summary(allPublished[idx + 1]);
+    const next = summary(allPublished[idx - 1]);
+    const sameTopic = allPublished.filter(
+      (item) => item.slug !== p.slug && item.topic === p.topic,
+    );
+    const others = allPublished.filter(
+      (item) => item.slug !== p.slug && item.topic !== p.topic,
+    );
+    const related = [...sameTopic, ...others].slice(0, 3).map(summary);
     const [postComments, likes, liked] = await Promise.all([
       comments.enabled ? db.list(p.slug) : [],
       db.likes.count(p.slug),
       db.likes.has(p.slug, likerId(req)),
     ]);
-    res.json({ ...p, likes, liked, comments: postComments });
+    res.json({
+      ...p,
+      likes,
+      liked,
+      comments: postComments,
+      prev,
+      next,
+      related,
+    });
+  });
+  app.get("/api/account/likes", async (req, res) => {
+    check(req.member, "Sign in to view liked articles", 401);
+    const likedSlugs = await db.likes.byLiker("member:" + req.member.id);
+    res.json(
+      posts
+        .list(false)
+        .filter((p) => likedSlugs.has(p.slug))
+        .map(({ slug, title, topic, date, cover, excerpt }) => ({
+          slug,
+          title,
+          topic,
+          date,
+          cover,
+          excerpt,
+        })),
+    );
   });
   app.post("/api/posts/:slug/like", async (req, res) => {
     limit(req, "like", 30);
@@ -360,6 +422,42 @@ export async function blog(config) {
     await db.update(Number(req.params.id), status);
     res.json({ ok: true });
   });
+  app.get("/api/admin/media", (req, res) => {
+    const allPosts = posts.list(true);
+    const allPages = pages.list(true);
+    const files = readdirSync(posts.media)
+      .filter((name) => /^[a-f0-9]{48}\.(png|jpg|webp)$/.test(name))
+      .map((name) => {
+        const stat = statSync(join(posts.media, name));
+        const url = "/media/" + name;
+        const usedBy = [
+          ...allPosts
+            .filter((p) => p.cover === url || p.body.includes(url))
+            .map((p) => p.title),
+          ...allPages
+            .filter((p) => p.cover === url || p.body.includes(url))
+            .map((p) => p.title),
+        ];
+        return {
+          name,
+          url,
+          size: stat.size,
+          modified: stat.mtime.toISOString(),
+          usedBy,
+        };
+      })
+      .sort((a, b) => b.modified.localeCompare(a.modified));
+    res.json(files);
+  });
+  app.delete("/api/admin/media/:name", (req, res) => {
+    check(req.admin, "Administrator access required", 403);
+    const name = req.params.name;
+    check(/^[a-f0-9]{48}\.(png|jpg|webp)$/.test(name), "Invalid filename");
+    const target = join(posts.media, name);
+    check(existsSync(target), "File not found", 404);
+    unlinkSync(target);
+    res.json({ ok: true });
+  });
   app.post(
     "/api/admin/media",
     express.raw({ type: "image/*", limit: "6mb" }),
@@ -436,6 +534,10 @@ export async function blog(config) {
       const fontLinks = fontsHref
         ? `<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link id="site-fonts" rel="stylesheet" href="${fontsHref}">`
         : "";
+      const gaScript =
+        !preview && site.analyticsId
+          ? `<script async src="https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(site.analyticsId)}"></script>`
+          : "";
       html = html
         .replace(
           "<html ",
@@ -444,7 +546,7 @@ export async function blog(config) {
         .replace(
           "</head>",
           () =>
-            `${fontLinks}<style id="site-theme">${themeCSS(theme)}</style></head>`,
+            `${fontLinks}<style id="site-theme">${themeCSS(theme)}</style>${gaScript}</head>`,
         );
     }
     res.type("html").send(html);

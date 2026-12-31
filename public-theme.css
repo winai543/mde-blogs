@@ -190,6 +190,12 @@
   border-color: var(--link);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 18%, transparent);
 }
+.public-theme .reading-progress span {
+  background: var(--brand);
+}
+.public-theme :is(.pager-link, .related-card):hover {
+  border-color: color-mix(in srgb, var(--link) 40%, var(--line));
+}
 @media (max-width: 740px) {
   .public-theme .hero::before {
     background: linear-gradient(0deg, transparent 67%, var(--surface) 94%);

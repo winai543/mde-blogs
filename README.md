@@ -10,7 +10,8 @@ A lightweight, file-based Markdown blog and publishing platform built with [@win
 ## Key Features
 
 - **Full Markdown & MDE UI**: Write articles and pages in Markdown enhanced with interactive MDE components (`Tabs`, `Card`, `Notice`, `Timeline`, `Hero`, `Chart`, `Mermaid`, `KaTeX Math`) and real-time split preview.
-- **File-Based Posts & Custom Pages**: Store posts (`content/posts/`) and standalone pages (`content/pages/`) as plain UTF-8 `.md` files with YAML front matter. Manage `About`, `Contact`, `Privacy`, and more from Admin, with controls to show pages in the top navigation bar or footer.
+- **Reader Experience**: Auto-generated **Table of Contents**, top **reading progress bar**, **Previous / Next** and **Related articles**, plus a **Liked articles** list in `/account`.
+- **File-Based Posts, Pages & Media Library**: Store posts (`content/posts/`) and standalone pages (`content/pages/`) as plain UTF-8 `.md` files with YAML front matter. Manage `About`, `Contact`, `Privacy`, and uploaded images (**Admin → Media**) directly from Workspace.
 - **Topics Explorer & Global Search**: Browse subjects via rich Topic cards with search and sorting, and press `/` anywhere to search both articles and pages.
 - **Theme & Google Fonts Manager**: 6 curated presets (`Journal`, `Forest`, `Studio`, `Ink`, `Ocean`, `Slate`), Light / Dark / System modes, custom Hex palettes with live **WCAG AA/AAA contrast validation**, **Google Fonts** picker (curated pairings, international & editorial fonts, or any custom Google Font name), text sizing, and Desktop/Mobile Live Preview.
 - **Likes & Social Share**: Persistent likes for both signed-in members and anonymous visitors (deduplicated per account/visitor cookie), plus one-click sharing to **X**, **Facebook**, **LINE**, **LinkedIn**, **Copy link**, and the native **Web Share API**.
@@ -196,7 +197,7 @@ Open **Admin → Themes** to customize the entire site visually:
 
 - **Writers**: Administrators can create writer accounts, toggle publishing permissions, reset passwords, or suspend accounts under **Admin → Writers**. Writers can only edit posts they own or are assigned to.
 - **Members & Comments**: Visitors can register and manage their display name, avatar, bio, and password at `/account`. Admins moderate comments in **Admin → Comments** and manage members in **Admin → Members**.
-- **Settings**: Configure site name, default author, site description (for SEO & RSS), Site URL, date locale, time zone, registration toggle, and comment moderation policies in **Admin → Settings** (saved to `data/site-settings.json`, overriding matching keys in `config.json`).
+- **Settings**: Configure site name, default author, site description (for SEO & RSS), Site URL, **Google Analytics 4 ID** (`G-XXXXXXXXXX`), date locale, time zone, registration toggle, and comment moderation policies in **Admin → Settings** (saved to `data/site-settings.json`, overriding matching keys in `config.json`). When a GA4 ID is configured, MDE Blogs automatically loads `gtag.js` on public pages (excluding `/admin` and `/theme-preview`) and updates Content-Security-Policy headers accordingly.
 
 ---
 
@@ -226,7 +227,19 @@ The test suite runs against a temporary SQLite database by default and covers po
 
 ## Production Checklist
 
-- Serve behind **HTTPS** and set `"secureCookies": true` in `config.json`.
-- Configure **Site URL** in **Admin → Settings** (e.g. `https://blog.example.com`) so canonical links, Open Graph tags, `sitemap.xml`, and `rss.xml` use your production domain.
+- Serve behind **HTTPS**, set `"secureCookies": true`, and set `"trustProxy": true` (or hop count) in `config.json` when running behind Nginx, Caddy, or Cloudflare.
+- Configure **Site URL** in **Admin → Settings** (e.g. `https://blog.example.com`) so canonical links, Open Graph tags (with PNG fallback `/og-default.png`), `sitemap.xml`, and `rss.xml` use your production domain.
 - Serve exclusively through the Node.js application — never expose `data/` or `content/` directly via a static web server.
 - Back up `content/`, `data/`, and `config.json` regularly (stop the server before copying `data/` when using SQLite).
+
+### Docker Deployment
+
+```sh
+docker compose up -d --build
+```
+
+Mounts `./content` and `./data` as persistent volumes and exposes port `3000`.
+
+## License
+
+Licensed under the [MIT License](LICENSE).

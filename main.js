@@ -12,6 +12,7 @@ import {
 } from "./themes.js";
 import {
   account,
+  adminMedia,
   adminMembers,
   adminSettings,
   adminWriters,
@@ -101,6 +102,14 @@ const route = themePreview
     ? page
     : "/"
   : location.pathname.replace(/\/$/, "") || "/";
+if (!themePreview && route !== "/admin" && site.analyticsId) {
+  window.dataLayer = window.dataLayer || [];
+  window.gtag = function () {
+    window.dataLayer.push(arguments);
+  };
+  window.gtag("js", new Date());
+  window.gtag("config", site.analyticsId);
+}
 let activeTheme = state.theme ?? defaultTheme;
 const deviceTheme = matchMedia("(prefers-color-scheme: dark)");
 const appearanceMode = () =>
@@ -452,7 +461,7 @@ async function reader(slug) {
   const canNativeShare = typeof navigator.share === "function";
   let liked = Boolean(p.liked);
   let likeCount = Number(p.likes ?? 0);
-  main.innerHTML = `<div class="narrow"><a class="back" href="/">${icon(ArrowLeft)} All articles</a><h1>${esc(p.title)}</h1><div class="row byline">${tag(p)} ${esc(p.author)} ${meta(p)}</div>${cover(p)}<article></article>
+  main.innerHTML = `<div class="reading-progress" aria-hidden="true"><span></span></div><div class="narrow"><a class="back" href="/">${icon(ArrowLeft)} All articles</a><h1>${esc(p.title)}</h1><div class="row byline">${tag(p)} ${esc(p.author)} ${meta(p)}</div>${cover(p)}<nav id="toc" class="toc surface" aria-label="Table of contents" hidden></nav><article></article>
   <section class="article-actions" aria-label="Like and share">
     <button id="like-btn" class="btn like-btn" type="button" aria-pressed="${liked}">${icon(Heart, 18)}<span class="like-label">${liked ? "Liked" : "Like"}</span><span class="like-count">${likeCount}</span></button>
     <div class="share-group">
@@ -465,7 +474,25 @@ async function reader(slug) {
       ${canNativeShare ? `<button id="native-share" class="btn share-btn share-icon" type="button" aria-label="More share options" title="More share options">${icon(Share2, 16)}</button>` : ""}
     </div>
   </section>
+  ${
+    p.prev || p.next
+      ? `<nav class="post-pager" aria-label="Adjacent articles">${p.prev ? `<a class="pager-link surface" href="${url(p.prev)}"><small>${icon(ArrowLeft, 14)} Previous</small><strong>${esc(p.prev.title)}</strong></a>` : "<span></span>"}${p.next ? `<a class="pager-link surface next" href="${url(p.next)}"><small>Next ${icon(ArrowRight, 14)}</small><strong>${esc(p.next.title)}</strong></a>` : ""}</nav>`
+      : ""
+  }
+  ${
+    p.related?.length
+      ? `<section class="related-posts"><h2>Keep reading</h2><div class="related-grid">${p.related.map((item) => `<a class="related-card surface" href="${url(item)}"><img src="${esc(item.cover || "/art/form.svg")}" alt="" loading="lazy"><div><small>${esc(item.topic)} · ${date(item.date)}</small><strong>${esc(item.title)}</strong></div></a>`).join("")}</div></section>`
+      : ""
+  }
   <section id="discussion"></section></div>`;
+  const progressBar = $(".reading-progress span");
+  const updateProgress = () => {
+    const doc = document.documentElement;
+    const max = Math.max(1, doc.scrollHeight - doc.clientHeight);
+    progressBar.style.width = `${Math.min(100, Math.max(0, (window.scrollY / max) * 100))}%`;
+  };
+  window.addEventListener("scroll", updateProgress, { passive: true });
+  updateProgress();
   const likeButton = $("#like-btn");
   let liking = false;
   function renderLike(animate = false) {
@@ -531,12 +558,29 @@ async function reader(slug) {
   }
   const { render } = await import("./reader.js");
   const article = $("article");
+  const toc = $("#toc");
+  function buildToc() {
+    const headings = [...article.querySelectorAll("h2, h3")].filter((h) =>
+      h.textContent.trim(),
+    );
+    if (headings.length < 2) {
+      toc.hidden = true;
+      return;
+    }
+    const items = headings.map((h, i) => {
+      if (!h.id) h.id = "section-" + (i + 1);
+      return `<li class="toc-${h.tagName.toLowerCase()}"><a href="#${esc(h.id)}">${esc(h.textContent.trim())}</a></li>`;
+    });
+    toc.innerHTML = `<details open><summary>On this page</summary><ol>${items.join("")}</ol></details>`;
+    toc.hidden = false;
+  }
   let articleMode;
   refreshArticle = () => {
     const mode = actualMode();
     if (mode !== articleMode) {
       articleMode = mode;
       render(p.body, article, mode);
+      buildToc();
     }
   };
   refreshArticle();
@@ -644,6 +688,7 @@ async function admin() {
   let panel = $("#panel");
   panel.className = "admin-panel";
   if (tab === "writers") return adminWriters(panel, { api, esc });
+  if (tab === "media") return adminMedia(panel, { api, esc, notice });
   if (tab === "password") return staffPassword(panel, api);
   if (tab === "members") return adminMembers(panel, { api, esc });
   if (tab === "theme") {

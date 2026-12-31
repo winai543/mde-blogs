@@ -127,16 +127,31 @@ for (const driver of ["sqlite", "postgres", "mysql"]) {
       preferences.comments.requireLogin = true;
       preferences.site.timezone = "Asia/Bangkok";
       preferences.site.url = "https://blog.example.test";
+      preferences.site.analyticsId = "<script>";
+      await request("admin/settings", "PUT", preferences, 400);
+      preferences.site.analyticsId = "G-TEST123456";
       await request("admin/settings", "PUT", preferences);
       assert.deepEqual(
         JSON.parse(readFileSync(join(dir, "site-settings.json"), "utf8")).theme,
         updatedTheme,
       );
       const base = "http://127.0.0.1:" + server.address().port;
-      const postHtml = await (await fetch(base + "/post/" + slug)).text();
+      const postRes = await fetch(base + "/post/" + slug);
+      assert.match(
+        postRes.headers.get("content-security-policy"),
+        /https:\/\/www\.googletagmanager\.com/,
+      );
+      const postHtml = await postRes.text();
+      assert.match(
+        postHtml,
+        /https:\/\/www\.googletagmanager\.com\/gtag\/js\?id=G-TEST123456/,
+      );
+      const adminHtml = await (await fetch(base + "/admin")).text();
+      assert.doesNotMatch(adminHtml, /googletagmanager\.com/);
       assert.match(postHtml, /rel="canonical" href="https:\/\/blog\.example\.test\/post\//);
       assert.match(postHtml, /property="og:type" content="article"/);
       assert.match(postHtml, /name="twitter:card"/);
+      assert.match(postHtml, /\/og-default\.png"/);
       assert.match(postHtml, /application\/ld\+json/);
       assert.match(postHtml, /"BlogPosting"/);
       assert.match(postHtml, /name="theme-color"/);
@@ -225,6 +240,33 @@ for (const driver of ["sqlite", "postgres", "mysql"]) {
       const memberLike = await request(post + "/like", "POST", {});
       assert.deepEqual(memberLike, { liked: true, count: 1 });
       assert.equal((await request(post)).liked, true);
+      const likedList = await request("account/likes");
+      assert.equal(likedList.some((item) => item.slug === slug), true);
+      const pngBytes = Buffer.from(
+        "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082",
+        "hex",
+      );
+      const uploadRes = await fetch(base + "/api/admin/media", {
+        method: "POST",
+        headers: {
+          cookie: [...cookies.values()].join("; "),
+          "X-Blog": "1",
+          "Content-Type": "image/png",
+        },
+        body: pngBytes,
+      });
+      assert.equal(uploadRes.status, 200);
+      const uploaded = await uploadRes.json();
+      const mediaName = uploaded.url.slice("/media/".length);
+      assert.equal(
+        (await request("admin/media")).some((m) => m.name === mediaName),
+        true,
+      );
+      await request("admin/media/" + mediaName, "DELETE", {});
+      assert.equal(
+        (await request("admin/media")).some((m) => m.name === mediaName),
+        false,
+      );
       await request(
         post + "/comments",
         "POST",

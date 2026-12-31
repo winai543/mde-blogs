@@ -1,0 +1,15 @@
+services:
+  mde-blogs:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      HOST: 0.0.0.0
+      PORT: 3000
+      # ADMIN_PASSWORD: change-me-to-a-strong-password
+      # DB_DRIVER: sqlite
+    volumes:
+      - ./content:/app/content
+      - ./data:/app/data
+      # - ./config.json:/app/config.json:ro
+    restart: unless-stopped
